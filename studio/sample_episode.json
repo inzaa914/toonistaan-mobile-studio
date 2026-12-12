@@ -1,0 +1,48 @@
+{
+  "series_title": "अकबर और बीरबल",
+  "episode_title": "लाल बही-खाते का रहस्य",
+  "scenes": [
+    {
+      "background": "palace_exterior",
+      "character": "narrator",
+      "pose": "idle",
+      "emotion": "neutral",
+      "camera": "medium",
+      "dialogue": "एक सुबह शाही खजाने से बीस साल पुराना लाल बही-खाता अचानक गायब हो गया।"
+    },
+    {
+      "background": "darbar_hall",
+      "character": "raja",
+      "pose": "explain",
+      "emotion": "angry",
+      "camera": "closeup",
+      "dialogue": "बीरबल! खजाने में आग किसने लगाई? मुझे आज शाम तक असली गुनहगार चाहिए!"
+    },
+    {
+      "background": "darbar_hall",
+      "character": "mantri",
+      "pose": "namaste",
+      "emotion": "neutral",
+      "camera": "medium",
+      "position": "right",
+      "dialogue": "हुजूर, राख से गंधक की बू आ रही है। यह आग नहीं, किसी की सोची-समझी चाल है।"
+    },
+    {
+      "background": "darbar_hall",
+      "character": "darbari",
+      "pose": "namaste",
+      "emotion": "worried",
+      "camera": "medium",
+      "position": "left",
+      "dialogue": "मगर बीरबल जी, तांत्रिक के डर से तो पूरा दरबार कांप रहा है!"
+    },
+    {
+      "background": "forest_night",
+      "character": "mantri",
+      "pose": "explain",
+      "emotion": "neutral",
+      "camera": "closeup",
+      "dialogue": "चिंता मत कीजिए, सूरज उगने से पहले सच सबके सामने आ जाएगा।"
+    }
+  ]
+}

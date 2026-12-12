@@ -1,12 +1,16 @@
-name: Render Hindi Cartoon Story
+name: Render 2D Cartoon Episode
 
 on:
   workflow_dispatch:
     inputs:
-      episode_json_b64:
-        description: 'Base64 encoded Episode JSON (optional, falls back to stories/current_episode.json)'
+      episode_json:
+        description: 'Episode JSON string (or path to JSON file)'
         required: false
-        default: ''
+        default: 'studio/sample_episode.json'
+      burn_subtitles:
+        description: 'Burn Hindi subtitles (true/false)'
+        required: false
+        default: 'false'
 
 jobs:
   render:
@@ -15,53 +19,48 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Install FFmpeg and Hindi Devanagari fonts
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install system dependencies (FFmpeg & fonts)
         run: |
           sudo apt-get update
           sudo apt-get install -y ffmpeg fonts-noto-core fonts-noto-extra
 
-      - name: Setup Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: '3.11'
-          cache: 'pip'
-
-      - name: Install Python dependencies
-        run: pip install -r requirements.txt
+      - name: Install Python dependencies & open-source animation repos
+        run: |
+          pip install --upgrade pip
+          pip install pillow numpy pydub edge-tts pytoon
+          git clone --depth 1 https://github.com/Automate-Animation/synctoon.git external/synctoon || true
+          if [ -f external/synctoon/requirements.txt ]; then
+            pip install -r external/synctoon/requirements.txt || true
+          fi
 
       - name: Prepare Episode JSON
         env:
-          EPISODE_B64: ${{ github.event.inputs.episode_json_b64 }}
+          INPUT_EPISODE: ${{ github.event.inputs.episode_json }}
         run: |
-          mkdir -p work output
-          python3 - << 'EOF'
-          import base64, os, shutil
-          from pathlib import Path
+          if [ -f "$INPUT_EPISODE" ]; then
+            cp "$INPUT_EPISODE" episode_input.json
+          else
+            printf '%s' "$INPUT_EPISODE" > episode_input.json
+          fi
 
-          b64 = os.environ.get("EPISODE_B64", "").strip()
-          target = Path("work/episode.json")
-          if b64:
-              data = base64.b64decode(b64).decode("utf-8")
-              target.write_text(data, encoding="utf-8")
-              print("Loaded episode from workflow_dispatch input.")
-          elif Path("stories/current_episode.json").exists():
-              shutil.copy("stories/current_episode.json", target)
-              print("Loaded stories/current_episode.json")
-          else:
-              shutil.copy("stories/sample_episode.json", target)
-              print("Loaded stories/sample_episode.json")
-          EOF
-
-      - name: Render Cartoon Video
+      - name: Build 2D Cartoon Character & Background Sprites
         run: |
-          python3 studio/render_story.py work/episode.json work output
+          python3 studio/build_default_assets.py
 
-      - name: Upload Rendered Video Artifact
+      - name: Render 2D Animated Cartoon Video
+        env:
+          BURN_SUBTITLES: ${{ github.event.inputs.burn_subtitles }}
+        run: |
+          python3 studio/render_story.py --input episode_input.json --output output_episode.mp4
+
+      - name: Upload Rendered Cartoon MP4
         uses: actions/upload-artifact@v4
         with:
-          name: toonistaan-video
-          path: |
-            output/final_story.mp4
-            output/final_story.srt
-            output/thumbnail.jpg
+          name: toonistaan-cartoon-episode
+          path: output_episode.mp4
           retention-days: 14

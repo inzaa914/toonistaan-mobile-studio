@@ -37,7 +37,7 @@ VOICE_PROFILES = {
     "narrator": {"voice": "hi-IN-MadhurNeural", "rate": "-6%", "pitch": "-8Hz"},
     "man": {"voice": "hi-IN-MadhurNeural", "rate": "+0%", "pitch": "-2Hz"},
     "woman": {"voice": "hi-IN-SwaraNeural", "rate": "+0%", "pitch": "+2Hz"},
-    "baba": {"voice": "hi-IN-MadhurNeural", "rate": "-12%", "pitch": "-16Hz"},
+    "baba": {"voice": "hi-IN-MadhurNeural", "rate": "-12%", "pitch": "-8Hz"},
     "ghost": {"voice": "hi-IN-SwaraNeural", "rate": "-8%", "pitch": "-8Hz"},
     "raja": {"voice": "hi-IN-MadhurNeural", "rate": "-6%", "pitch": "-12Hz"},
     "mantri": {"voice": "hi-IN-MadhurNeural", "rate": "+4%", "pitch": "+6Hz"},
@@ -100,8 +100,21 @@ def map_character_rig(char_key: str) -> str:
 
 async def synth_tts(text: str, character: str, out_mp3: Path):
     prof = VOICE_PROFILES.get(character, VOICE_PROFILES["narrator"])
-    comm = edge_tts.Communicate(text, prof["voice"], rate=prof["rate"], pitch=prof["pitch"])
-    await comm.save(str(out_mp3))
+    for attempt in range(3):
+        try:
+            if attempt == 0:
+                comm = edge_tts.Communicate(text, prof["voice"], rate=prof["rate"], pitch=prof["pitch"])
+            else:
+                comm = edge_tts.Communicate(text, prof["voice"])
+            await comm.save(str(out_mp3))
+            if out_mp3.exists() and out_mp3.stat().st_size > 500:
+                return
+        except Exception as e:
+            print(f"edge-tts attempt {attempt+1} failed: {e}")
+            await asyncio.sleep(2)
+    from gtts import gTTS
+    print("Falling back to gTTS for line")
+    gTTS(text=text, lang="hi").save(str(out_mp3))
 
 def mp3_to_wav(mp3_path: Path, wav_path: Path):
     subprocess.run(

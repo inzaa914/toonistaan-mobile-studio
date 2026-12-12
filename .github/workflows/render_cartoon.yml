@@ -32,7 +32,7 @@ jobs:
       - name: Install Python dependencies & GitHub animation repos
         run: |
           pip install --upgrade pip
-          pip install pillow numpy pydub edge-tts pytoon requests opencv-python-headless
+          pip install pillow numpy pydub edge-tts gtts pytoon requests opencv-python-headless
           git clone --depth 1 https://github.com/Automate-Animation/synctoon.git external/synctoon || true
           if [ -f external/synctoon/requirements.txt ]; then
             pip install -r external/synctoon/requirements.txt || true

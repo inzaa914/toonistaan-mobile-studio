@@ -1,0 +1,45 @@
+{
+  "genre": "horror",
+  "series_title": "डर की वो रात",
+  "episode_title": "अलाव की कहानी",
+  "scenes": [
+    {
+      "bg_prompt": "Indian village at cold night, full moon in dark blue sky, giant peepal tree and mud huts below, eerie atmosphere",
+      "background": "forest_night",
+      "character": "narrator",
+      "camera": "pan_down",
+      "fx": "fire",
+      "dialogue": "नवंबर का महीना था और रात काफी ठंडी हो चुकी थी। सोनपुर गांव के बाहर एक पुराने पीपल के पेड़ के नीचे तीन लोग अलाव जलाकर बैठे हुए थे।"
+    },
+    {
+      "bg_prompt": "Close up under old peepal tree at night in Indian village, glowing campfire, dark trees behind",
+      "background": "forest_night",
+      "character": "woman",
+      "pose": "explain",
+      "emotion": "worried",
+      "camera": "closeup",
+      "fx": "fire",
+      "dialogue": "आज तो ठंड कुछ ज्यादा ही बढ़ गई है, और बाहर बैठने में भी अजीब सा डर लग रहा है।"
+    },
+    {
+      "bg_prompt": "Close up under old peepal tree at night, campfire glowing, eerie mist",
+      "background": "forest_night",
+      "character": "baba",
+      "pose": "idle",
+      "emotion": "neutral",
+      "camera": "closeup",
+      "fx": "fog",
+      "dialogue": "बेटा, डरावनी घटनाएं सिर्फ जंगलों में नहीं होतीं... कभी-कभी सच्चाई इंसान के बिल्कुल पास छिपी रहती है।"
+    },
+    {
+      "bg_prompt": "Dark dense Indian forest path at midnight, heavy rain and stormy clouds, spooky trees",
+      "background": "forest_night",
+      "character": "man",
+      "pose": "explain",
+      "emotion": "worried",
+      "camera": "medium",
+      "fx": "rain",
+      "dialogue": "बाबा, उस रात जंगल में आपके साथ आखिर ऐसा क्या हुआ था?"
+    }
+  ]
+}

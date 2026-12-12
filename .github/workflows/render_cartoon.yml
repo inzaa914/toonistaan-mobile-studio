@@ -6,7 +6,7 @@ on:
       episode_json:
         description: 'Episode JSON string (or path to JSON file)'
         required: false
-        default: 'studio/sample_episode.json'
+        default: 'studio/sample_horror_episode.json'
       burn_subtitles:
         description: 'Burn Hindi subtitles (true/false)'
         required: false
@@ -24,15 +24,15 @@ jobs:
         with:
           python-version: '3.11'
 
-      - name: Install system dependencies (FFmpeg & fonts)
+      - name: Install system dependencies (FFmpeg & Noto Hindi fonts)
         run: |
           sudo apt-get update
           sudo apt-get install -y ffmpeg fonts-noto-core fonts-noto-extra
 
-      - name: Install Python dependencies & open-source animation repos
+      - name: Install Python dependencies & GitHub animation repos
         run: |
           pip install --upgrade pip
-          pip install pillow numpy pydub edge-tts pytoon
+          pip install pillow numpy pydub edge-tts pytoon requests opencv-python-headless
           git clone --depth 1 https://github.com/Automate-Animation/synctoon.git external/synctoon || true
           if [ -f external/synctoon/requirements.txt ]; then
             pip install -r external/synctoon/requirements.txt || true
@@ -48,11 +48,11 @@ jobs:
             printf '%s' "$INPUT_EPISODE" > episode_input.json
           fi
 
-      - name: Build 2D Cartoon Character & Background Sprites
+      - name: Build Fallback 2D Cartoon Assets
         run: |
           python3 studio/build_default_assets.py
 
-      - name: Render 2D Animated Cartoon Video
+      - name: Render Autodraft-Style 2D Animated Story Video
         env:
           BURN_SUBTITLES: ${{ github.event.inputs.burn_subtitles }}
         run: |

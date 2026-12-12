@@ -1,0 +1,67 @@
+name: Render Hindi Cartoon Story
+
+on:
+  workflow_dispatch:
+    inputs:
+      episode_json_b64:
+        description: 'Base64 encoded Episode JSON (optional, falls back to stories/current_episode.json)'
+        required: false
+        default: ''
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install FFmpeg and Hindi Devanagari fonts
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg fonts-noto-core fonts-noto-extra
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+
+      - name: Install Python dependencies
+        run: pip install -r requirements.txt
+
+      - name: Prepare Episode JSON
+        env:
+          EPISODE_B64: ${{ github.event.inputs.episode_json_b64 }}
+        run: |
+          mkdir -p work output
+          python3 - << 'EOF'
+          import base64, os, shutil
+          from pathlib import Path
+
+          b64 = os.environ.get("EPISODE_B64", "").strip()
+          target = Path("work/episode.json")
+          if b64:
+              data = base64.b64decode(b64).decode("utf-8")
+              target.write_text(data, encoding="utf-8")
+              print("Loaded episode from workflow_dispatch input.")
+          elif Path("stories/current_episode.json").exists():
+              shutil.copy("stories/current_episode.json", target)
+              print("Loaded stories/current_episode.json")
+          else:
+              shutil.copy("stories/sample_episode.json", target)
+              print("Loaded stories/sample_episode.json")
+          EOF
+
+      - name: Render Cartoon Video
+        run: |
+          python3 studio/render_story.py work/episode.json work output
+
+      - name: Upload Rendered Video Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: toonistaan-video
+          path: |
+            output/final_story.mp4
+            output/final_story.srt
+            output/thumbnail.jpg
+          retention-days: 14

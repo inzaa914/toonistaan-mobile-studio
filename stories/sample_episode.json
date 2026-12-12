@@ -1,0 +1,35 @@
+{
+  "title": "चतुर लोमड़ी और जादुई कुआँ",
+  "aspect_ratio": "16:9",
+  "music_mood": "mystery",
+  "scenes": [
+    {
+      "scene_id": 1,
+      "speaker": "narrator",
+      "narration": "बहुत समय पहले, हरे-भरे चंदनवन में एक चतुर लोमड़ी रहती थी।",
+      "image_prompt": "3D Pixar style cartoon illustration of a clever orange fox standing in a lush green magical Indian forest at sunrise, warm golden light, vibrant colors, cinematic",
+      "camera": "zoom_in"
+    },
+    {
+      "scene_id": 2,
+      "speaker": "woman",
+      "narration": "अरे! जंगल के बीच यह चमकता हुआ पुराना कुआँ कहाँ से आ गया?",
+      "image_prompt": "3D Pixar style cartoon illustration of an ancient glowing stone well in the middle of a mystical forest, sparkling blue water aura, fireflies around, vibrant",
+      "camera": "pan_right"
+    },
+    {
+      "scene_id": 3,
+      "speaker": "elder",
+      "narration": "जो भी इस कुएँ की पहेली सुलझाएगा, उसे सोने की अशर्फियाँ मिलेंगी!",
+      "image_prompt": "3D Pixar style cartoon illustration of a wise old glowing spirit rising gently from a magical stone well, golden sparkles, night forest background",
+      "camera": "zoom_out"
+    },
+    {
+      "scene_id": 4,
+      "speaker": "narrator",
+      "narration": "लोमड़ी ने अपनी बुद्धि से पहेली सुलझाई और पूरे जंगल में खुशियाँ बाँट दीं।",
+      "image_prompt": "3D Pixar style cartoon illustration of a happy clever fox celebrating with forest animals squirrels and rabbits under warm sunlight, golden coins glowing, joyful ending",
+      "camera": "zoom_in"
+    }
+  ]
+}

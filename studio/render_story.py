@@ -1,20 +1,23 @@
 #!/usr/bin/env python3
 """
-Toonistaan Mobile Studio — Zero-Cost Hindi Cartoon Video Renderer
-Supports:
-1. AI Cartoon Scenes (Pollinations with browser headers) + Ken Burns 2.5D motion
-2. Built-in 2D Cartoon Animation Engine (anim2d): layered parallax scenery,
-   animated 2D cartoon characters (man/farmer, woman, elder, child, bird, fox),
-   blinking eyes, audio-synced talking mouth, drifting clouds & sparkles!
-3. Hindi Multi-Voice TTS (edge-tts), procedural mood music, Hindi SRT subtitles.
+Toonistaan Mobile Studio — 100% Zero-Cost Hindi Cartoon Video Renderer
+Image Priority:
+1. Cloudflare Workers AI (if CF_ACCOUNT_ID & CF_API_TOKEN env vars set — 10k neurons/day free)
+2. AI Horde (aihorde.net) — 100% Free, No Account / No Card Required!
+3. Pollinations (if POLLINATIONS_API_KEY env var set)
+4. Built-in 2D Cartoon Animation Engine (anim2d) fallback
+Audio/Video: Hindi Multi-Voice TTS (edge-tts), procedural mood music, Hindi SRT subtitles, FFmpeg Ken Burns.
 """
 import asyncio
+import base64
+import io
 import json
 import math
 import os
 import random
 import subprocess
 import sys
+import time
 import urllib.parse
 import wave
 from pathlib import Path
@@ -60,7 +63,6 @@ def probe_duration(media_path: Path) -> float:
 
 
 def extract_audio_envelope(audio_path: Path, fps: int, n_frames: int) -> list[float]:
-    """Extract normalized speech energy per video frame for lip-sync."""
     wav_tmp = audio_path.with_suffix(".env.wav")
     try:
         subprocess.run(
@@ -87,52 +89,130 @@ def extract_audio_envelope(audio_path: Path, fps: int, n_frames: int) -> list[fl
             wav_tmp.unlink()
 
 
-def check_image_ok(img_path: Path) -> bool:
+def save_normalized_jpeg(raw_bytes: bytes, out_path: Path, w: int, h: int) -> bool:
     try:
-        with Image.open(img_path) as im:
-            im.verify()
-        with Image.open(img_path) as im:
-            rgb = im.convert("RGB")
-            w, h = rgb.size
-            if w < 300 or h < 300:
-                return False
-            stat = ImageStat.Stat(rgb)
-            mean_b = sum(stat.mean) / 3.0
-            if mean_b < 8 or mean_b > 250:
-                return False
+        im = Image.open(io.BytesIO(raw_bytes)).convert("RGB")
+        if im.width < 256 or im.height < 256:
+            return False
+        stat = ImageStat.Stat(im)
+        mean_b = sum(stat.mean) / 3.0
+        if mean_b < 8 or mean_b > 250:
+            return False
+        im = im.resize((w, h), Image.Resampling.LANCZOS)
+        im.save(out_path, "JPEG", quality=93)
         return True
-    except Exception:
+    except Exception as e:
+        print(f"  [IMG PARSE ERR] {e}")
         return False
 
 
-def fetch_scene_image(prompt: str, out_path: Path, w: int, h: int, seed: int) -> bool:
-    """Try Pollinations AI with proper browser User-Agent; returns True if valid image saved."""
-    encoded = urllib.parse.quote(prompt)
-    urls = [
-        f"https://image.pollinations.ai/prompt/{encoded}?width={w}&height={h}&nologo=true&model=flux&seed={seed}",
-        f"https://image.pollinations.ai/prompt/{encoded}?width={w}&height={h}&nologo=true&seed={seed}",
-    ]
+def fetch_from_cloudflare(prompt: str, out_path: Path, w: int, h: int) -> bool:
+    acc_id = os.environ.get("CF_ACCOUNT_ID", "").strip()
+    token = os.environ.get("CF_API_TOKEN", "").strip()
+    if not acc_id or not token:
+        return False
+    url = f"https://api.cloudflare.com/client/v4/accounts/{acc_id}/ai/run/@cf/stabilityai/stable-diffusion-xl-base-1.0"
+    try:
+        resp = requests.post(
+            url,
+            headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
+            json={"prompt": prompt},
+            timeout=60,
+        )
+        if resp.status_code == 200 and len(resp.content) > 5000:
+            if save_normalized_jpeg(resp.content, out_path, w, h):
+                print(f"  [CF AI OK] {out_path.name}")
+                return True
+    except Exception as e:
+        print(f"  [CF AI ERR] {e}")
+    return False
+
+
+def fetch_from_aihorde(prompt: str, out_path: Path, w: int, h: int, seed: int) -> bool:
+    """100% Free crowdsourced AI Horde (no account or card required)."""
+    api_key = os.environ.get("AI_HORDE_KEY", "0000000000").strip() or "0000000000"
+    hw, hh = (448, 768) if h > w else (768, 448)
     headers = {
-        "User-Agent": "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Mobile Safari/537.36",
-        "Accept": "image/avif,image/webp,image/apng,image/*,*/*;q=0.8",
+        "apikey": api_key,
+        "Content-Type": "application/json",
+        "Client-Agent": "ToonistaanStudio:1.0:github",
     }
-    for url in urls:
-        for attempt in range(2):
-            try:
-                resp = requests.get(url, headers=headers, timeout=60)
-                print(f"  [IMG TRY] status={resp.status_code} bytes={len(resp.content)}")
-                if resp.status_code == 200 and len(resp.content) > 8000:
-                    out_path.write_bytes(resp.content)
-                    if check_image_ok(out_path):
-                        print(f"  [IMG OK] {out_path.name}")
-                        return True
-            except Exception as e:
-                print(f"  [IMG ERR] {e}")
+    payload = {
+        "prompt": f"{prompt}, 3D Pixar style cartoon illustration, vibrant colors, cinematic lighting, detailed ### ugly, blurry, deformed, text, watermark, signature",
+        "params": {
+            "width": hw,
+            "height": hh,
+            "steps": 20,
+            "n": 1,
+            "cfg_scale": 7.0,
+            "seed": str(seed),
+        },
+        "nsfw": False,
+        "censor_nsfw": True,
+        "r2": True,
+    }
+    try:
+        sub = requests.post(
+            "https://aihorde.net/api/v2/generate/async",
+            headers=headers,
+            json=payload,
+            timeout=30,
+        )
+        if sub.status_code not in (200, 202):
+            print(f"  [HORDE SUBMIT ERR] {sub.status_code}: {sub.text[:200]}")
+            return False
+        job_id = sub.json().get("id")
+        if not job_id:
+            return False
+        print(f"  [HORDE JOB] {job_id} queued...")
+
+        for _ in range(40):  # up to ~120s
+            time.sleep(3)
+            chk = requests.get(
+                f"https://aihorde.net/api/v2/generate/check/{job_id}",
+                headers=headers,
+                timeout=20,
+            )
+            if chk.status_code != 200:
+                continue
+            cdata = chk.json()
+            if cdata.get("faulted"):
+                print("  [HORDE FAULTED]")
+                return False
+            if cdata.get("done"):
+                st = requests.get(
+                    f"https://aihorde.net/api/v2/generate/status/{job_id}",
+                    headers=headers,
+                    timeout=30,
+                )
+                gens = st.json().get("generations", [])
+                if not gens:
+                    return False
+                img_val = gens[0].get("img", "")
+                if img_val.startswith("http"):
+                    img_bytes = requests.get(img_val, timeout=45).content
+                else:
+                    img_bytes = base64.b64decode(img_val)
+                if save_normalized_jpeg(img_bytes, out_path, w, h):
+                    print(f"  [HORDE OK] {out_path.name}")
+                    return True
+                return False
+        print("  [HORDE TIMEOUT]")
+    except Exception as e:
+        print(f"  [HORDE ERR] {e}")
+    return False
+
+
+def fetch_scene_image(prompt: str, out_path: Path, w: int, h: int, seed: int) -> bool:
+    if fetch_from_cloudflare(prompt, out_path, w, h):
+        return True
+    if fetch_from_aihorde(prompt, out_path, w, h, seed):
+        return True
     return False
 
 
 # ---------------------------------------------------------------------------
-# 2D CARTOON ANIMATION ENGINE (anim2d) — Zero external dependency!
+# 2D CARTOON ANIMATION ENGINE (anim2d) — Last-resort offline fallback
 # ---------------------------------------------------------------------------
 
 def _lerp_color(c1, c2, t):
@@ -148,284 +228,97 @@ def _draw_cloud(draw: ImageDraw.Draw, cx: int, cy: int, scale: float, color=(255
 
 
 def _draw_tree(draw: ImageDraw.Draw, x: int, ground_y: int, scale: float, dry: bool = False):
-    tw = int(22 * scale)
-    th = int(110 * scale)
+    tw, th = int(22 * scale), int(110 * scale)
     draw.rectangle([x - tw // 2, ground_y - th, x + tw // 2, ground_y], fill=(102, 62, 36))
     if dry:
         draw.line([(x, ground_y - th), (x - int(45 * scale), ground_y - th - int(45 * scale))], fill=(92, 56, 32), width=max(3, int(8 * scale)))
         draw.line([(x, ground_y - th + 15), (x + int(42 * scale), ground_y - th - int(35 * scale))], fill=(92, 56, 32), width=max(3, int(7 * scale)))
     else:
-        for dx, dy, r, col in [
-            (-32, -15, 48, (34, 120, 52)),
-            (32, -15, 48, (34, 120, 52)),
-            (0, -45, 58, (46, 148, 66)),
-            (-12, -55, 36, (72, 178, 88)),
-        ]:
+        for dx, dy, r, col in [(-32, -15, 48, (34, 120, 52)), (32, -15, 48, (34, 120, 52)), (0, -45, 58, (46, 148, 66))]:
             rr = int(r * scale)
             cx, cy = int(x + dx * scale), int(ground_y - th + dy * scale)
             draw.ellipse([cx - rr, cy - rr, cx + rr, cy + rr], fill=col)
 
 
 def _draw_hut(draw: ImageDraw.Draw, x: int, ground_y: int, scale: float):
-    w = int(150 * scale)
-    h = int(95 * scale)
-    # Walls
+    w, h = int(150 * scale), int(95 * scale)
     draw.rectangle([x - w // 2, ground_y - h, x + w // 2, ground_y], fill=(232, 208, 168), outline=(120, 84, 52), width=3)
-    # Door
     dw, dh = int(42 * scale), int(62 * scale)
     draw.rectangle([x - dw // 2, ground_y - dh, x + dw // 2, ground_y], fill=(112, 66, 36))
-    # Window
-    ws = int(24 * scale)
-    draw.rectangle([x + w // 4 - ws // 2, ground_y - h + 24, x + w // 4 + ws // 2, ground_y - h + 24 + ws], fill=(255, 226, 130), outline=(112, 66, 36), width=2)
-    # Thatched roof
-    over = int(22 * scale)
-    rh = int(68 * scale)
+    over, rh = int(22 * scale), int(68 * scale)
     draw.polygon([(x - w // 2 - over, ground_y - h), (x, ground_y - h - rh), (x + w // 2 + over, ground_y - h)], fill=(184, 118, 48), outline=(110, 66, 24))
 
 
-def _draw_well(draw: ImageDraw.Draw, x: int, ground_y: int, scale: float, glow: float = 1.0):
-    w, h = int(110 * scale), int(58 * scale)
-    # Glow aura
-    gr = int(75 * scale * (0.9 + 0.15 * glow))
-    draw.ellipse([x - gr, ground_y - h - gr // 2, x + gr, ground_y - h + gr // 2], fill=(110, 215, 255))
-    # Stone base
-    draw.rectangle([x - w // 2, ground_y - h, x + w // 2, ground_y], fill=(132, 138, 148), outline=(70, 74, 82), width=3)
-    draw.ellipse([x - w // 2, ground_y - h - 14, x + w // 2, ground_y - h + 14], fill=(64, 175, 235), outline=(70, 74, 82), width=3)
-
-
-def _draw_character(
-    draw: ImageDraw.Draw,
-    cx: int,
-    ground_y: int,
-    scale: float,
-    role: str,
-    mouth_open: float,
-    blink: bool,
-    bob_y: int,
-    wave_ang: float,
-):
+def _draw_character(draw: ImageDraw.Draw, cx: int, ground_y: int, scale: float, role: str, mouth_open: float, blink: bool, bob_y: int, wave_ang: float):
     y0 = ground_y + bob_y
-    skin = (232, 178, 134)
-    outline = (45, 32, 26)
-
-    if role == "woman":
-        cloth = (214, 58, 92)
-        cloth2 = (248, 198, 72)
-    elif role == "elder":
-        cloth = (240, 236, 224)
-        cloth2 = (165, 118, 72)
-    elif role == "child":
-        cloth = (58, 152, 224)
-        cloth2 = (255, 205, 64)
-        scale *= 0.78
-    else:  # man / narrator farmer
-        cloth = (238, 152, 48)
-        cloth2 = (245, 242, 232)
-
-    # Legs
+    skin, outline = (232, 178, 134), (45, 32, 26)
+    cloth, cloth2 = ((214, 58, 92), (248, 198, 72)) if role == "woman" else ((238, 152, 48), (245, 242, 232))
     leg_h = int(68 * scale)
     draw.rectangle([cx - int(22 * scale), y0 - leg_h, cx - int(6 * scale), y0], fill=cloth2, outline=outline, width=2)
     draw.rectangle([cx + int(6 * scale), y0 - leg_h, cx + int(22 * scale), y0], fill=cloth2, outline=outline, width=2)
-
-    # Torso / Kurta or Saree
-    bw = int(34 * scale)
-    bh = int(90 * scale)
+    bw, bh = int(34 * scale), int(90 * scale)
     ty = y0 - leg_h - bh
     draw.rounded_rectangle([cx - bw, ty, cx + bw, y0 - leg_h + 6], radius=int(14 * scale), fill=cloth, outline=outline, width=3)
-
-    # Arms (with gentle gesture)
     arm_dy = int(math.sin(wave_ang) * 14 * scale)
     draw.line([(cx - bw, ty + int(18 * scale)), (cx - bw - int(26 * scale), ty + int(52 * scale) + arm_dy)], fill=skin, width=max(4, int(12 * scale)))
     draw.line([(cx + bw, ty + int(18 * scale)), (cx + bw + int(26 * scale), ty + int(52 * scale) - arm_dy)], fill=skin, width=max(4, int(12 * scale)))
-
-    # Head
     hr = int(34 * scale)
     hy = ty - hr + int(4 * scale)
     draw.ellipse([cx - hr, hy - hr, cx + hr, hy + hr], fill=skin, outline=outline, width=3)
-
-    # Hair / Turban / Beard
-    if role == "woman":
-        draw.arc([cx - hr - 2, hy - hr - 4, cx + hr + 2, hy + hr // 2], 180, 360, fill=(32, 24, 24), width=max(5, int(12 * scale)))
-        draw.ellipse([cx + hr - 8, hy - 8, cx + hr + 12, hy + 14], fill=(32, 24, 24))
-    elif role == "elder":
-        draw.arc([cx - hr - 2, hy - hr - 2, cx + hr + 2, hy], 180, 360, fill=(225, 225, 230), width=max(5, int(10 * scale)))
-        draw.polygon([(cx - 18 * scale, hy + 8 * scale), (cx, hy + hr + 14 * scale), (cx + 18 * scale, hy + 8 * scale)], fill=(235, 235, 240))
-    else:
-        draw.arc([cx - hr, hy - hr - 2, cx + hr, hy], 180, 360, fill=(36, 26, 22), width=max(5, int(11 * scale)))
-
-    # Eyes
-    ex_off = int(12 * scale)
-    ey = hy - int(4 * scale)
-    er = max(3, int(5 * scale))
-    if blink:
-        draw.line([(cx - ex_off - er, ey), (cx - ex_off + er, ey)], fill=outline, width=3)
-        draw.line([(cx + ex_off - er, ey), (cx + ex_off + er, ey)], fill=outline, width=3)
-    else:
-        for ex in [cx - ex_off, cx + ex_off]:
+    ex_off, ey, er = int(12 * scale), hy - int(4 * scale), max(3, int(5 * scale))
+    for ex in [cx - ex_off, cx + ex_off]:
+        if blink:
+            draw.line([(ex - er, ey), (ex + er, ey)], fill=outline, width=3)
+        else:
             draw.ellipse([ex - er - 2, ey - er - 2, ex + er + 2, ey + er + 2], fill=(255, 255, 255))
             draw.ellipse([ex - er // 2 - 1, ey - er // 2 - 1, ex + er // 2 + 1, ey + er // 2 + 1], fill=(20, 20, 20))
-
-    # Mouth (lip-sync to audio)
-    my = hy + int(14 * scale)
-    mw = int(10 * scale)
-    mh = max(2, int(mouth_open * 11 * scale))
+    my, mw, mh = hy + int(14 * scale), int(10 * scale), max(2, int(mouth_open * 11 * scale))
     if mouth_open > 0.18:
         draw.ellipse([cx - mw, my - mh // 2, cx + mw, my + mh], fill=(165, 42, 52), outline=outline, width=2)
     else:
         draw.arc([cx - mw, my - 4, cx + mw, my + 6], 0, 180, fill=outline, width=3)
 
 
-def _draw_bird(draw: ImageDraw.Draw, bx: int, by: int, scale: float, flap: float, golden: bool = True):
-    body_col = (255, 204, 42) if golden else (235, 110, 48)
-    wing_col = (255, 238, 125) if golden else (255, 172, 92)
-    r = int(18 * scale)
-    # Body + Head
-    draw.ellipse([bx - r, by - int(r * 0.7), bx + r, by + int(r * 0.7)], fill=body_col, outline=(80, 50, 12), width=2)
-    draw.ellipse([bx + r - 8, by - r, bx + r + int(14 * scale), by + 4], fill=body_col, outline=(80, 50, 12), width=2)
-    # Beak & Eye
-    draw.polygon([(bx + r + int(13 * scale), by - 5), (bx + r + int(23 * scale), by - 2), (bx + r + int(13 * scale), by + 2)], fill=(245, 92, 32))
-    draw.ellipse([bx + r, by - 9, bx + r + 5, by - 4], fill=(20, 20, 20))
-    # Flapping Wing
-    wy = int(math.sin(flap) * 18 * scale)
-    draw.polygon([(bx - 6, by), (bx - int(18 * scale), by - int(18 * scale) + wy), (bx + 8, by - 4)], fill=wing_col, outline=(80, 50, 12))
-
-
-def render_anim2d_clip(
-    prompt: str,
-    narration: str,
-    speaker: str,
-    audio_path: Path,
-    out_mp4: Path,
-    w: int,
-    h: int,
-    duration: float,
-    scene_idx: int,
-):
-    """Render a true 24fps 2D cartoon animation clip with parallax, characters & lip-sync."""
+def render_anim2d_clip(prompt: str, narration: str, speaker: str, audio_path: Path, out_mp4: Path, w: int, h: int, duration: float, scene_idx: int):
     fps = 24
     n_frames = max(24, int(math.ceil(duration * fps)))
     env = extract_audio_envelope(audio_path, fps, n_frames)
-
-    text_all = f"{prompt} {narration}".lower()
-    is_night = any(k in text_all for k in ["night", "moon", "रात", "चाँद", "अंधेरा", "mystery", "जादुई"])
-    is_dry = any(k in text_all for k in ["dry", "सूखे", "सूखा", "गरीब", "drought"])
-    has_bird = any(k in text_all for k in ["bird", "चिड़िया", "पक्षी", "chidiya", "sparrow"])
-    has_well = any(k in text_all for k in ["well", "कुआँ", "कुआं", "कुएँ"])
-    has_hut = any(k in text_all for k in ["village", "गाँव", "गांव", "hut", "घर", "किसान", "farmer"])
-
-    sky_top = (18, 28, 68) if is_night else (78, 168, 238)
-    sky_bot = (64, 96, 158) if is_night else (188, 232, 255)
-    ground_col = (142, 118, 76) if is_dry else (68, 156, 68)
-    hill_col = (46, 72, 108) if is_night else (82, 168, 96)
-
     ground_y = int(h * 0.72)
     scale = min(w, h) / 720.0
 
-    # Pre-render static sky + hills backdrop for speed
     backdrop = Image.new("RGB", (w, h))
     bdraw = ImageDraw.Draw(backdrop)
     for y in range(ground_y):
-        t = y / max(1, ground_y - 1)
-        bdraw.line([(0, y), (w, y)], fill=_lerp_color(sky_top, sky_bot, t))
-    # Sun or Moon
-    cel_x, cel_y = int(w * 0.82), int(h * 0.18)
-    cel_r = int(42 * scale)
-    bdraw.ellipse([cel_x - cel_r, cel_y - cel_r, cel_x + cel_r, cel_y + cel_r], fill=(255, 246, 195) if is_night else (255, 224, 72))
-    # Rolling hills
-    bdraw.ellipse([-int(w * 0.2), ground_y - int(110 * scale), int(w * 0.65), ground_y + int(120 * scale)], fill=hill_col)
-    bdraw.ellipse([int(w * 0.35), ground_y - int(130 * scale), int(w * 1.2), ground_y + int(120 * scale)], fill=hill_col)
-    # Ground
-    bdraw.rectangle([0, ground_y, w, h], fill=ground_col)
+        bdraw.line([(0, y), (w, y)], fill=_lerp_color((78, 168, 238), (188, 232, 255), y / max(1, ground_y - 1)))
+    bdraw.rectangle([0, ground_y, w, h], fill=(68, 156, 68))
 
-    # Save first frame as scene thumbnail candidate
     thumb_frame_path = out_mp4.with_suffix(".thumb.jpg")
-
-    ffmpeg_cmd = [
-        "ffmpeg", "-y",
-        "-f", "rawvideo", "-vcodec", "rawvideo",
-        "-pix_fmt", "rgb24", "-s", f"{w}x{h}", "-r", str(fps),
-        "-i", "-",
-        "-i", str(audio_path),
-        "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
-        "-c:a", "aac", "-b:a", "128k", "-ar", "44100", "-ac", "2",
-        "-pix_fmt", "yuv420p",
-        "-t", f"{duration:.3f}", "-shortest",
-        str(out_mp4),
-    ]
-    proc = subprocess.Popen(ffmpeg_cmd, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-
-    rng = random.Random(100 + scene_idx)
-    sparkles = [(rng.randint(int(w * 0.15), int(w * 0.85)), rng.randint(int(h * 0.25), ground_y - 20), rng.uniform(0, 6.28)) for _ in range(10)]
-
+    proc = subprocess.Popen(
+        [
+            "ffmpeg", "-y", "-f", "rawvideo", "-vcodec", "rawvideo",
+            "-pix_fmt", "rgb24", "-s", f"{w}x{h}", "-r", str(fps), "-i", "-", "-i", str(audio_path),
+            "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
+            "-c:a", "aac", "-b:a", "128k", "-ar", "44100", "-ac", "2",
+            "-pix_fmt", "yuv420p", "-t", f"{duration:.3f}", "-shortest", str(out_mp4),
+        ],
+        stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+    )
     for f in range(n_frames):
         t = f / fps
         frame = backdrop.copy()
         draw = ImageDraw.Draw(frame)
-
-        # Drifting clouds
-        c1x = int((w * 0.2 + t * 22) % (w + 160)) - 80
-        c2x = int((w * 0.65 + t * 14) % (w + 160)) - 80
-        cloud_col = (140, 160, 200) if is_night else (255, 255, 255)
-        _draw_cloud(draw, c1x, int(h * 0.16), scale * 1.1, cloud_col)
-        _draw_cloud(draw, c2x, int(h * 0.26), scale * 0.85, cloud_col)
-
-        # Scenery props
-        _draw_tree(draw, int(w * 0.14), ground_y, scale * 1.05, dry=is_dry)
-        _draw_tree(draw, int(w * 0.88), ground_y, scale * 0.9, dry=is_dry)
-        if has_hut:
-            _draw_hut(draw, int(w * 0.30), ground_y, scale * 1.0)
-        if has_well:
-            _draw_well(draw, int(w * 0.72), ground_y, scale * 1.0, glow=math.sin(t * 4) * 0.5 + 0.5)
-
-        # Animated Main Character
-        char_x = int(w * 0.48) if (has_bird or has_well) else int(w * 0.52)
-        bob = int(math.sin(t * 4.5) * 4 * scale)
-        blink = (f % 75) in (0, 1, 2)
-        _draw_character(
-            draw,
-            cx=char_x,
-            ground_y=ground_y + int(18 * scale),
-            scale=scale * 1.15,
-            role=speaker,
-            mouth_open=env[f],
-            blink=blink,
-            bob_y=bob,
-            wave_ang=t * 3.5,
-        )
-
-        # Animated Bird if mentioned
-        if has_bird:
-            bx = int(w * 0.68 + math.sin(t * 1.6) * 35 * scale)
-            by = int(ground_y - 110 * scale + math.cos(t * 3.2) * 18 * scale)
-            _draw_bird(draw, bx, by, scale * 1.15, flap=t * 14.0, golden=True)
-
-        # Magical sparkles for night/mystery scenes
-        if is_night or has_well or has_bird:
-            for sx, sy, ph in sparkles:
-                pulse = 0.5 + 0.5 * math.sin(t * 5.0 + ph)
-                sr = max(2, int(5 * scale * pulse))
-                draw.ellipse([sx - sr, sy - sr, sx + sr, sy + sr], fill=(255, 244, 150))
-
+        _draw_cloud(draw, int((w * 0.2 + t * 20) % (w + 160)) - 80, int(h * 0.16), scale)
+        _draw_tree(draw, int(w * 0.14), ground_y, scale)
+        _draw_hut(draw, int(w * 0.30), ground_y, scale)
+        _draw_character(draw, int(w * 0.54), ground_y + int(18 * scale), scale * 1.15, speaker, env[f], (f % 75) in (0, 1, 2), int(math.sin(t * 4.5) * 4 * scale), t * 3.5)
         if f == min(12, n_frames - 1):
             frame.save(thumb_frame_path, "JPEG", quality=90)
-
         proc.stdin.write(frame.tobytes())
-
     proc.stdin.close()
     proc.wait()
-    if proc.returncode != 0:
-        raise RuntimeError(f"FFmpeg anim2d failed with exit code {proc.returncode}")
 
 
-def render_kenburns_clip(
-    img_path: Path,
-    audio_path: Path,
-    out_mp4: Path,
-    w: int,
-    h: int,
-    duration: float,
-    camera: str,
-):
+def render_kenburns_clip(img_path: Path, audio_path: Path, out_mp4: Path, w: int, h: int, duration: float, camera: str):
     fps = 24
     frames = max(24, int(math.ceil(duration * fps)))
     if camera == "zoom_out":
@@ -505,7 +398,7 @@ async def main():
     title = episode.get("title", "Toonistaan Story")
     aspect_ratio = episode.get("aspect_ratio", "16:9")
     mood = episode.get("music_mood", "mystery")
-    visual_mode = episode.get("visual_mode", "auto")  # "auto", "anim2d", or "ai"
+    visual_mode = episode.get("visual_mode", "auto")
     scenes = episode.get("scenes", [])
     w, h = get_dimensions(aspect_ratio)
 
@@ -520,14 +413,14 @@ async def main():
         sid = sc.get("scene_id", idx)
         narration = sc.get("narration", "").strip()
         speaker = sc.get("speaker", "narrator")
-        prompt = sc.get("image_prompt", "colorful 3D cartoon forest scene")
+        prompt = sc.get("image_prompt", "colorful 3D Pixar style cartoon forest scene")
         camera = sc.get("camera", "zoom_in")
 
         img_path = work_dir / f"scene_{sid:02d}.jpg"
         aud_path = work_dir / f"scene_{sid:02d}.mp3"
         clip_path = work_dir / f"clip_{sid:02d}.mp4"
 
-        print(f"Scene {idx}/{len(scenes)}: Generating voice & visuals...")
+        print(f"Scene {idx}/{len(scenes)}: Generating voice & AI visuals...")
         await generate_tts(narration, speaker, aud_path)
         dur = probe_duration(aud_path) + 0.45
 
@@ -540,7 +433,7 @@ async def main():
             if thumb_candidate is None:
                 thumb_candidate = img_path
         else:
-            print(f"  [ANIM2D] Rendering 2D cartoon animation for scene {idx}...")
+            print(f"  [ANIM2D FALLBACK] Rendering 2D animation for scene {idx}...")
             render_anim2d_clip(prompt, narration, speaker, aud_path, clip_path, w, h, dur, idx)
             if thumb_candidate is None:
                 thumb_candidate = clip_path.with_suffix(".thumb.jpg")

@@ -131,7 +131,7 @@ def fetch_from_cloudflare(prompt: str, out_path: Path, w: int, h: int) -> bool:
 def fetch_from_aihorde(prompt: str, out_path: Path, w: int, h: int, seed: int) -> bool:
     """100% Free crowdsourced AI Horde (no account or card required)."""
     api_key = os.environ.get("AI_HORDE_KEY", "0000000000").strip() or "0000000000"
-    hw, hh = (448, 768) if h > w else (768, 448)
+    hw, hh = (320, 576) if h > w else (576, 320)
     headers = {
         "apikey": api_key,
         "Content-Type": "application/json",
@@ -142,7 +142,7 @@ def fetch_from_aihorde(prompt: str, out_path: Path, w: int, h: int, seed: int) -
         "params": {
             "width": hw,
             "height": hh,
-            "steps": 20,
+            "steps": 18,
             "n": 1,
             "cfg_scale": 7.0,
             "seed": str(seed),
@@ -313,8 +313,14 @@ def render_anim2d_clip(prompt: str, narration: str, speaker: str, audio_path: Pa
         _draw_character(draw, int(w * 0.54), ground_y + int(18 * scale), scale * 1.15, speaker, env[f], (f % 75) in (0, 1, 2), int(math.sin(t * 4.5) * 4 * scale), t * 3.5)
         if f == min(12, n_frames - 1):
             frame.save(thumb_frame_path, "JPEG", quality=90)
-        proc.stdin.write(frame.tobytes())
-    proc.stdin.close()
+        try:
+            proc.stdin.write(frame.tobytes())
+        except BrokenPipeError:
+            break
+    try:
+        proc.stdin.close()
+    except Exception:
+        pass
     proc.wait()
 
 
